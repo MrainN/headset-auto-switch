@@ -1,5 +1,5 @@
-# Sets up headset-auto-switch.ps1 to run hidden at every sign-in (shortcut in your Startup folder)
-# and starts it now. Easiest: double-click install.cmd and answer the two questions.
+﻿# Installs headset-auto-switch.ps1 into %LOCALAPPDATA%\HeadsetAutoSwitch, makes it run hidden at every
+# sign-in (shortcut in your Startup folder) and starts it now. Easiest: double-click install.cmd.
 # Downloads HeadsetControl from its official GitHub releases if it is not here yet.
 # Non-interactive (any parameter you give is passed on to headset-auto-switch.ps1):
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -HeadsetOutput '*(My Headset)' -SpeakerOutput '*(Speakers)'
@@ -8,37 +8,49 @@ param(
     [string]$HeadsetOutput, [string]$SpeakerOutput, [string]$Headset, [string]$HeadsetControl, [int]$Interval
 )
 $ErrorActionPreference = 'Stop'
-$script = Join-Path $PSScriptRoot 'headset-auto-switch.ps1'
+$dest = Join-Path $env:LOCALAPPDATA 'HeadsetAutoSwitch'
+$script = Join-Path $dest 'headset-auto-switch.ps1'
 $interactive = -not ($HeadsetOutput -and $SpeakerOutput)
 Get-ChildItem $PSScriptRoot -File | Unblock-File  # files from a downloaded ZIP are marked as "from the internet"
 
-# 1. HeadsetControl
-$exe = $(if ($HeadsetControl) { $HeadsetControl } else {
-    @('headsetcontrol.exe', 'headsetcontrol-windows-x86_64.exe') | ForEach-Object { Join-Path $PSScriptRoot $_ } |
-        Where-Object { Test-Path $_ } | Select-Object -First 1 })
-if (-not $exe) { $exe = (Get-Command headsetcontrol -ErrorAction SilentlyContinue).Source }
-if (-not $exe) {
-    Write-Host 'Downloading HeadsetControl from github.com/Sapd/HeadsetControl ...'
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $rel = Invoke-RestMethod 'https://api.github.com/repos/Sapd/HeadsetControl/releases/latest'
-    $asset = $rel.assets | Where-Object { $_.name -eq 'headsetcontrol-windows-x86_64.exe' }
-    if (-not $asset) { throw 'No Windows build in the latest HeadsetControl release. Download it by hand (see README).' }
-    $exe = Join-Path $PSScriptRoot 'headsetcontrol.exe'
-    Invoke-WebRequest $asset.browser_download_url -OutFile $exe -UseBasicParsing
-    # GitHub publishes a sha256 for each release file: check the download is complete and unchanged.
-    if ($asset.digest -and ('sha256:' + (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()) -ne $asset.digest) {
-        Remove-Item $exe; throw 'Downloaded HeadsetControl does not match its published checksum.'
-    }
-    Write-Host "HeadsetControl $($rel.tag_name) saved."
+# 1. Stop a running copy (its files are about to be replaced), then copy the scripts to their own folder,
+#    so the downloaded folder can be moved or deleted afterwards.
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+    Where-Object { $_.CommandLine -like '*-File*headset-auto-switch.ps1*' -and $_.ProcessId -ne $PID } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+New-Item -ItemType Directory -Force $dest | Out-Null
+if ($PSScriptRoot -ne $dest) {
+    foreach ($f in 'headset-auto-switch.ps1', 'uninstall.ps1', 'uninstall.cmd') { Copy-Item (Join-Path $PSScriptRoot $f) $dest -Force }
 }
 
-# 2. Which Windows outputs are the headset and the speakers
+# 2. HeadsetControl: the given path, one next to install.ps1 or already installed, else download it.
+if (-not $HeadsetControl) {
+    $found = @((Join-Path $PSScriptRoot 'headsetcontrol.exe'), (Join-Path $PSScriptRoot 'headsetcontrol-windows-x86_64.exe'), (Join-Path $dest 'headsetcontrol.exe')) |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    $exe = Join-Path $dest 'headsetcontrol.exe'
+    if ($found -and $found -ne $exe) { Copy-Item $found $exe -Force }
+    if (-not $found) {
+        Write-Host 'HeadsetControl indiriliyor / downloading (github.com/Sapd/HeadsetControl) ...'
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $rel = Invoke-RestMethod 'https://api.github.com/repos/Sapd/HeadsetControl/releases/latest'
+        $asset = $rel.assets | Where-Object { $_.name -eq 'headsetcontrol-windows-x86_64.exe' }
+        if (-not $asset) { throw 'No Windows build in the latest HeadsetControl release. Download it by hand (see README).' }
+        Invoke-WebRequest $asset.browser_download_url -OutFile $exe -UseBasicParsing
+        # GitHub publishes a sha256 for each release file: check the download is complete and unchanged.
+        if ($asset.digest -and ('sha256:' + (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()) -ne $asset.digest) {
+            Remove-Item $exe; throw 'Downloaded HeadsetControl does not match its published checksum.'
+        }
+        Write-Host "HeadsetControl $($rel.tag_name) OK."
+    }
+} else { $exe = $HeadsetControl }
+
+# 3. Which Windows outputs are the headset and the speakers
 if ($interactive) {
     $names = @(& $script -List)
-    if ($names.Count -lt 2) { throw 'Found fewer than 2 audio outputs. Plug in / turn on your devices and try again.' }
+    if ($names.Count -lt 2) { throw 'En az 2 ses çıkışı bulunamadı / found fewer than 2 audio outputs.' }
     $products = @()
     try { $products = @((& $exe -b -o json 2>$null | Out-String | ConvertFrom-Json).devices | Where-Object { $_.battery } | ForEach-Object { $_.product }) } catch {}
-    if (-not $products) { Write-Host 'HeadsetControl does not see a headset right now (is it on?). You can still pick it below.' -ForegroundColor Yellow }
+    if (-not $products) { Write-Host 'HeadsetControl şu an kulaklık görmüyor (açık mı?). Yine de aşağıdan seçebilirsin. / No headset seen right now (is it on?).' -ForegroundColor Yellow }
 
     function Pick($question, $default) {
         Write-Host ''
@@ -56,15 +68,17 @@ if ($interactive) {
         return '*' + [WildcardPattern]::Escape($name.Substring($i))
     }
 
+    Write-Host ''
+    Write-Host 'Köşeli parantezdeki tahmin doğruysa Enter''a bas. / If the guess in [ ] is right, press Enter.'
     $guess = 0
     for ($i = 0; $i -lt $names.Count; $i++) { if ($products | Where-Object { $names[$i] -like "*$_*" }) { $guess = $i; break } }
-    $h = Pick 'Number of your HEADSET' $guess
-    $sp = Pick 'Number of your SPEAKERS' $(if ($names[0] -eq $h) { 1 } else { 0 })
+    $h = Pick 'KULAKLIĞIN numarası / number of your HEADSET' $guess
+    $sp = Pick 'HOPARLÖRÜN numarası / number of your SPEAKERS' $(if ($names[0] -eq $h) { 1 } else { 0 })
     $PSBoundParameters['HeadsetOutput'] = Pattern $h
     $PSBoundParameters['SpeakerOutput'] = Pattern $sp
 }
 
-# 3. Startup shortcut, then (re)start
+# 4. Startup shortcut, then start
 $extra = ($PSBoundParameters.GetEnumerator() | ForEach-Object { "-$($_.Key) `"$($_.Value)`"" }) -join ' '
 $args_ = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`" $extra".Trim()
 
@@ -72,15 +86,12 @@ $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'HeadsetAutoSwitch.ln
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
 $s.TargetPath = (Get-Command powershell.exe).Source
 $s.Arguments = $args_
-$s.WorkingDirectory = $PSScriptRoot
+$s.WorkingDirectory = $dest
 $s.WindowStyle = 7  # minimized
 $s.Save()
 
-# Stop a running copy first, so a reinstall with new names does not leave the old one running.
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-    Where-Object { $_.CommandLine -like '*-File*headset-auto-switch.ps1*' -and $_.ProcessId -ne $PID } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Start-Process $s.TargetPath $args_ -WindowStyle Hidden
 Write-Host ''
-Write-Host 'Installed and running. It starts by itself at every sign-in.' -ForegroundColor Green
-Write-Host "Turn your headset off and on to try it. Log: $(Join-Path $PSScriptRoot 'headset-auto-switch.log')"
+Write-Host 'Kuruldu ve çalışıyor; her oturum açılışında kendiliğinden başlar. İndirdiğin klasörü silebilirsin.' -ForegroundColor Green
+Write-Host 'Installed and running; starts by itself at every sign-in. You can delete the downloaded folder.' -ForegroundColor Green
+Write-Host "Denemek için kulaklığı kapatıp aç / turn the headset off and on to try. Log: $(Join-Path $dest 'headset-auto-switch.log')"
