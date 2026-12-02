@@ -1,0 +1,4 @@
+*.log
+*.log.old
+*.bak
+headsetcontrol*.exe
