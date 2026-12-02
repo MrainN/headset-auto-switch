@@ -17,30 +17,26 @@ Any headset that HeadsetControl can read the battery of. See its [device list](h
 
 ### Setup
 
-1. Download `headsetcontrol-windows-x86_64.exe` from [HeadsetControl releases](https://github.com/Sapd/HeadsetControl/releases) and put it in this folder, renamed to `headsetcontrol.exe`. It is not bundled here; HeadsetControl is GPL-3.0 and is distributed by its authors.
-2. Check that it sees your headset (with the headset on):
-   ```powershell
-   .\headsetcontrol.exe -b
-   ```
-3. List your Windows output names:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\headset-auto-switch.ps1 -List
-   ```
-4. Install with your names (wildcards `*` allowed). This adds a shortcut to your Startup folder and starts it now:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\install.ps1 -HeadsetOutput '*(SteelSeries Arctis Nova 5)' -SpeakerOutput '*(Realtek(R) Audio)'
-   ```
-   If HeadsetControl sees more than one headset, add `-Headset '*Name*'` (matched against HeadsetControl's `product`/`device` name).
-   Other options: `-Interval <seconds>`, `-HeadsetControl <path to exe>`.
+1. On this page click **Code → Download ZIP**, then right-click the ZIP → **Extract All**.
+2. Turn your headset on and double-click **`install.cmd`** in the extracted folder. If Windows warns that the file came from the internet, choose **Run** (or **More info → Run anyway**).
+3. It downloads HeadsetControl from its [official releases](https://github.com/Sapd/HeadsetControl/releases) (checked against the published sha256), lists your audio outputs and asks two questions: which number is your headset, which is your speakers. The guess in `[ ]` is usually right: press Enter to accept it.
 
-Remove: `powershell -ExecutionPolicy Bypass -File .\uninstall.ps1`
+Done: it runs now and starts by itself at every sign-in. Keep the folder where it is (moving it breaks the startup shortcut; run `install.cmd` again after a move).
+
+Remove: double-click **`uninstall.cmd`**.
+
+HeadsetControl is not bundled in this repo; it is GPL-3.0 and is downloaded from its authors' releases. Advanced, without questions:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -HeadsetOutput '*(SteelSeries Arctis Nova 5)' -SpeakerOutput '*(Realtek(R) Audio)'
+```
+Other options: `-Headset '*Name*'` (if HeadsetControl sees several headsets), `-Interval <seconds>`, `-HeadsetControl <path to exe>`.
 
 ### Troubleshooting
 
 Read `headset-auto-switch.log` in this folder. Every switch and error is written there (the same message is not repeated every second; the file rotates to `.log.old` at 1 MB).
 
-- `output not found: ...` → the name does not match. Run with `-List` and reinstall with the right name.
-- `headsetcontrol.exe not found` → step 1.
+- `output not found: ...` → the device name changed or a wrong number was picked. Run `install.cmd` again.
+- `headsetcontrol.exe not found` → run `install.cmd` again (it downloads it).
 - Never switches to the headset → run `headsetcontrol.exe -b -o json` with the headset on; `battery.status` must be `BATTERY_AVAILABLE` or `BATTERY_CHARGING`.
 - Test one round without installing: `powershell -ExecutionPolicy Bypass -File .\headset-auto-switch.ps1 -Once`
 
@@ -61,23 +57,26 @@ HeadsetControl'ün pilini okuyabildiği her kulaklık: [aygıt listesi](https://
 
 ### Kurulum
 
-1. [HeadsetControl sürümlerinden](https://github.com/Sapd/HeadsetControl/releases) `headsetcontrol-windows-x86_64.exe` dosyasını indir, adını `headsetcontrol.exe` yapıp bu klasöre koy. Depoda yok: HeadsetControl GPL-3.0 lisanslı, kendi yazarları dağıtıyor.
-2. Kulaklık açıkken görüyor mu bak: `.\headsetcontrol.exe -b`
-3. Windows çıkış adlarını listele: `powershell -ExecutionPolicy Bypass -File .\headset-auto-switch.ps1 -List`
-4. Kendi adlarınla kur (`*` joker olur). Başlangıç klasörüne kısayol ekler ve hemen başlatır:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\install.ps1 -HeadsetOutput '*(SteelSeries Arctis Nova 5)' -SpeakerOutput '*(Realtek(R) Audio)'
-   ```
-   HeadsetControl birden çok kulaklık görüyorsa `-Headset '*Ad*'` ekle. Diğer seçenekler: `-Interval <saniye>`, `-HeadsetControl <exe yolu>`.
+1. Bu sayfada **Code → Download ZIP**'e bas, ZIP'e sağ tıkla → **Tümünü ayıkla**.
+2. Kulaklığı aç, çıkan klasörde **`install.cmd`** dosyasına çift tıkla. Windows "internetten geldi" diye uyarırsa **Çalıştır** (ya da **Ek bilgi → Yine de çalıştır**) de.
+3. HeadsetControl'ü [resmî sürümlerinden](https://github.com/Sapd/HeadsetControl/releases) indirir (yayınlanan sha256 ile karşılaştırır), ses çıkışlarını listeler ve iki soru sorar: kulaklığın kaç numara, hoparlörün kaç numara. `[ ]` içindeki tahmin genelde doğrudur, Enter'a basman yeter.
 
-Kaldırma: `powershell -ExecutionPolicy Bypass -File .\uninstall.ps1`
+Bitti: hemen çalışır, her oturum açılışında kendiliğinden başlar. Klasörü yerinde bırak (taşırsan açılış kısayolu bozulur; taşıdıktan sonra `install.cmd`'yi yeniden çalıştır).
+
+Kaldırma: **`uninstall.cmd`** dosyasına çift tıkla.
+
+HeadsetControl bu depoda yok; GPL-3.0 lisanslı, yazarlarının sürüm sayfasından indirilir. İleri düzey, soru sormadan:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -HeadsetOutput '*(SteelSeries Arctis Nova 5)' -SpeakerOutput '*(Realtek(R) Audio)'
+```
+Diğer seçenekler: `-Headset '*Ad*'` (HeadsetControl birden çok kulaklık görüyorsa), `-Interval <saniye>`, `-HeadsetControl <exe yolu>`.
 
 ### Sorun giderme
 
 Bu klasördeki `headset-auto-switch.log` dosyasına bak. Her geçiş ve hata oraya yazılır (aynı mesaj her saniye tekrar yazılmaz; dosya 1 MB'ı geçince `.log.old` olur).
 
-- `output not found: ...` → ad uymuyor. `-List` ile doğru adı bul, o adla yeniden kur.
-- `headsetcontrol.exe not found` → 1. adım.
+- `output not found: ...` → aygıt adı değişmiş ya da yanlış numara seçilmiş. `install.cmd`'yi yeniden çalıştır.
+- `headsetcontrol.exe not found` → `install.cmd`'yi yeniden çalıştır (indirir).
 - Kulaklığa hiç geçmiyor → kulaklık açıkken `headsetcontrol.exe -b -o json` çalıştır; `battery.status` `BATTERY_AVAILABLE` ya da `BATTERY_CHARGING` olmalı.
 - Kurmadan tek tur dene: `powershell -ExecutionPolicy Bypass -File .\headset-auto-switch.ps1 -Once`
 

@@ -18,7 +18,7 @@ param(
 $Log = Join-Path $PSScriptRoot 'headset-auto-switch.log'
 
 function Get-Outputs {
-    # Active render endpoints have instance ids like SWD\MMDEVAPI\{0.0.0.…}; capture devices are {0.0.1.…}.
+    # Active render endpoints have instance ids like SWD\MMDEVAPI\{0.0.0....}; capture devices are {0.0.1....}.
     Get-PnpDevice -Class AudioEndpoint -PresentOnly | Where-Object { $_.InstanceId -like 'SWD\MMDEVAPI\{0.0.0.*' }
 }
 
