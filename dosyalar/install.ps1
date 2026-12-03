@@ -1,5 +1,5 @@
 ﻿# Installs headset-auto-switch.ps1 into %LOCALAPPDATA%\HeadsetAutoSwitch, makes it run hidden at every
-# sign-in (shortcut in your Startup folder) and starts it now. Easiest: double-click install.cmd.
+# sign-in (shortcut in your Startup folder) and starts it now. Easiest: double-click KURULUM.cmd.
 # Downloads HeadsetControl from its official GitHub releases if it is not here yet.
 # Non-interactive (any parameter you give is passed on to headset-auto-switch.ps1):
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -HeadsetOutput '*(My Headset)' -SpeakerOutput '*(Speakers)'
@@ -11,7 +11,8 @@ $ErrorActionPreference = 'Stop'
 $dest = Join-Path $env:LOCALAPPDATA 'HeadsetAutoSwitch'
 $script = Join-Path $dest 'headset-auto-switch.ps1'
 $interactive = -not ($HeadsetOutput -and $SpeakerOutput)
-Get-ChildItem $PSScriptRoot -File | Unblock-File  # files from a downloaded ZIP are marked as "from the internet"
+$top = Split-Path $PSScriptRoot  # the extracted folder, with KURULUM.cmd / KALDIR.cmd
+Get-ChildItem $PSScriptRoot, $top -File | Unblock-File  # files from a downloaded ZIP are marked as "from the internet"
 
 # 1. Stop a running copy (its files are about to be replaced), then copy the scripts to their own folder,
 #    so the downloaded folder can be moved or deleted afterwards.
@@ -20,7 +21,9 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 New-Item -ItemType Directory -Force $dest | Out-Null
 if ($PSScriptRoot -ne $dest) {
-    foreach ($f in 'headset-auto-switch.ps1', 'uninstall.ps1', 'uninstall.cmd') { Copy-Item (Join-Path $PSScriptRoot $f) $dest -Force }
+    foreach ($f in 'headset-auto-switch.ps1', 'uninstall.ps1') { Copy-Item (Join-Path $PSScriptRoot $f) $dest -Force }
+    Copy-Item (Join-Path $top 'KALDIR.cmd') $dest -Force
+    Remove-Item (Join-Path $dest 'uninstall.cmd') -ErrorAction SilentlyContinue  # left by v1.0.0
 }
 
 # 2. HeadsetControl: the given path, one next to install.ps1 or already installed, else download it.
@@ -89,6 +92,19 @@ $s.Arguments = $args_
 $s.WorkingDirectory = $dest
 $s.WindowStyle = 7  # minimized
 $s.Save()
+
+# 5. Entry in Settings > Apps, so it can be removed from there too (per user, no admin needed).
+#    REG_SZ does not expand %LOCALAPPDATA%: write the full path.
+$un = "`"$($s.TargetPath)`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HeadsetAutoSwitch'
+New-Item $key -Force | Out-Null
+@{ DisplayName = 'Kulaklık Otomatik Geçiş'; DisplayVersion = '1.0.1'; Publisher = 'MrainN'
+   UninstallString = $un; QuietUninstallString = $un; InstallLocation = $dest
+   DisplayIcon = Join-Path $env:SystemRoot 'System32\SndVol.exe'
+   URLInfoAbout = 'https://github.com/MrainN/headset-auto-switch' }.GetEnumerator() |
+    ForEach-Object { Set-ItemProperty $key $_.Key $_.Value }
+Set-ItemProperty $key NoModify 1 -Type DWord
+Set-ItemProperty $key NoRepair 1 -Type DWord
 
 Start-Process $s.TargetPath $args_ -WindowStyle Hidden
 Write-Host ''
