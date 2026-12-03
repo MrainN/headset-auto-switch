@@ -7,7 +7,8 @@ KURMAK İÇİN:
   1. Kulaklığını aç.
   2. Bu klasördeki "KURULUM" (KURULUM.cmd) dosyasına ÇİFT TIKLA.
      Mavi bir Windows uyarısı çıkarsa: "Ek bilgi" > "Yine de çalıştır".
-  3. Açılan siyah pencere iki soru sorar: kulaklığın kaç numara, hoparlörün kaç numara.
+  3. Açılan siyah pencere üç soru sorar: kulaklığın kaç numara, hoparlörün kaç numara,
+     Bluetooth kulaklık bağlanınca ona geçilsin mi.
      Köşeli parantez [ ] içindeki tahmin doğruysa sadece Enter'a bas.
 
 Bitti. Her açılışta kendiliğinden çalışır. Bu klasörü artık silebilirsin.
@@ -28,7 +29,8 @@ TO INSTALL:
   1. Turn your headset on.
   2. DOUBLE-CLICK "KURULUM" (KURULUM.cmd = install) in this folder.
      If a blue Windows warning appears: "More info" > "Run anyway".
-  3. Answer two questions: which number is your headset, which is your speakers.
+  3. Answer three questions: which number is your headset, which is your speakers,
+     switch to Bluetooth headphones when they connect.
      If the guess in [ ] is right, just press Enter.
 
 Done. It starts by itself at every sign-in. You can delete this folder now.

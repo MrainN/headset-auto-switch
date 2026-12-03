@@ -1,6 +1,8 @@
 # Switches the default Windows audio output to your wireless headset when it is on,
 # and back to your speakers when it is off. Headset state comes from HeadsetControl.
-# It only switches when the headset state changes, so a device you pick by hand stays.
+# Bluetooth headphones: connecting them switches to them, and while they are connected
+# turning the headset off goes to them instead of the speakers. Whatever changed last wins.
+# It only switches when something changes, so a device you pick by hand stays.
 #
 # Try once:      powershell -ExecutionPolicy Bypass -File headset-auto-switch.ps1 -Once
 # List outputs:  powershell -ExecutionPolicy Bypass -File headset-auto-switch.ps1 -List
@@ -11,6 +13,7 @@ param(
     [string]$Headset = '*',     # HeadsetControl device/product name; '*' = first device that reports battery
     [string]$HeadsetControl = '',  # path to headsetcontrol.exe; empty = next to this script, then PATH
     [int]$Interval = 1,         # seconds between checks
+    [int]$Bluetooth = 1,        # 1 = follow Bluetooth headphones (see top), 0 = ignore them
     [switch]$Once,
     [switch]$List
 )
@@ -68,24 +71,55 @@ function Get-OutputId($name) {
     return $d.InstanceId.Substring(13)
 }
 
+function Get-BluetoothOutput {
+    # Id of a connected Bluetooth stereo output, or ''. Read from the registry: Get-PnpDeviceProperty is too slow
+    # to call every second. Enumerator BTHENUM = Bluetooth stereo; BTHHFENUM (hands-free, call quality) is left out.
+    # DeviceState low bits: 1 = active, 4 = not present, 8 = unplugged.
+    foreach ($k in Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render') {
+        if (((Get-ItemProperty $k.PSPath).DeviceState -band 0xF) -ne 1) { continue }
+        $props = Get-ItemProperty (Join-Path $k.PSPath 'Properties') -ErrorAction SilentlyContinue
+        if ($props.'{a45c254e-df1c-4efd-8020-67d146a850e0},24' -eq 'BTHENUM') { return '{0.0.0.00000000}.' + $k.PSChildName }
+    }
+    return ''
+}
+
 function Test-HeadsetOn {
     try { $j = & $HeadsetControl -b -o json 2>$null | Out-String | ConvertFrom-Json } catch { return $false }
     $d = @($j.devices) | Where-Object { $_.battery -and ($_.product -like $Headset -or $_.device -like $Headset) } | Select-Object -First 1
     return [bool]($d -and $d.battery.status -in 'BATTERY_AVAILABLE', 'BATTERY_CHARGING')
 }
 
-$previous = $null
+$headsetOn = $null  # last accepted headset state; $null = first round
+$bt = ''            # id of the connected Bluetooth output, '' = none
+$want = $null       # 'headset', 'speaker' or 'bluetooth' still to be switched to
 $offReads = 0
 do {
     $on = Test-HeadsetOn
-    # Need 2 "off" reads in a row: one failed HeadsetControl read (HID busy) should not flip to speakers.
+    # Need 2 "off" reads in a row: one failed HeadsetControl read (HID busy) should not flip the output.
     $offReads = $(if ($on) { 0 } else { $offReads + 1 })
-    if ($on -ne $previous -and ($on -or $offReads -ge 2 -or $previous -eq $null)) {
+    $btNow = $(if ($Bluetooth) { Get-BluetoothOutput } else { '' })
+    if ($headsetOn -eq $null) {
+        $want = $(if ($on) { 'headset' } elseif ($btNow) { 'bluetooth' } else { 'speaker' })
+        $headsetOn = $on
+    } else {
+        if ($on -and -not $headsetOn) { $headsetOn = $true; $want = 'headset' }
+        elseif (-not $on -and $headsetOn -and $offReads -ge 2) {
+            $headsetOn = $false; $want = $(if ($btNow) { 'bluetooth' } else { 'speaker' })
+        }
+        if ($btNow -ne $bt) {  # Bluetooth connected (or another one), or disconnected
+            $want = $(if ($btNow) { 'bluetooth' } elseif ($headsetOn) { 'headset' } else { 'speaker' })
+        }
+    }
+    $bt = $btNow
+    if ($want) {
         try {
-            $name = $(if ($on) { $HeadsetOutput } else { $SpeakerOutput })
-            [AudioDefault]::Set((Get-OutputId $name))
-            $previous = $on
+            switch ($want) {
+                'headset'   { [AudioDefault]::Set((Get-OutputId $HeadsetOutput)); $name = $HeadsetOutput }
+                'speaker'   { [AudioDefault]::Set((Get-OutputId $SpeakerOutput)); $name = $SpeakerOutput }
+                'bluetooth' { [AudioDefault]::Set($bt); $name = "Bluetooth $bt" }
+            }
             Write-Log "switched to: $name"
+            $want = $null
         } catch { Write-Log "ERROR: $_" }  # device may be missing right now; retry next round
     }
     if (-not $Once) { Start-Sleep -Seconds $Interval }

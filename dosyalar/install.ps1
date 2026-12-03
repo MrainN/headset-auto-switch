@@ -5,7 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -HeadsetOutput '*(My Headset)' -SpeakerOutput '*(Speakers)'
 
 param(
-    [string]$HeadsetOutput, [string]$SpeakerOutput, [string]$Headset, [string]$HeadsetControl, [int]$Interval
+    [string]$HeadsetOutput, [string]$SpeakerOutput, [string]$Headset, [string]$HeadsetControl, [int]$Interval, [int]$Bluetooth
 )
 $ErrorActionPreference = 'Stop'
 $dest = Join-Path $env:LOCALAPPDATA 'HeadsetAutoSwitch'
@@ -79,6 +79,9 @@ if ($interactive) {
     $sp = Pick 'HOPARLÖRÜN numarası / number of your SPEAKERS' $(if ($names[0] -eq $h) { 1 } else { 0 })
     $PSBoundParameters['HeadsetOutput'] = Pattern $h
     $PSBoundParameters['SpeakerOutput'] = Pattern $sp
+    Write-Host ''
+    $b = Read-Host 'Bluetooth kulaklık bağlanınca ona geçilsin mi? / Switch to Bluetooth headphones when they connect? (E/H, Y/N) [E]'
+    if ($b -match '^\s*[hHnN]') { $PSBoundParameters['Bluetooth'] = 0 }
 }
 
 # 4. Startup shortcut, then start
@@ -98,7 +101,7 @@ $s.Save()
 $un = "`"$($s.TargetPath)`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HeadsetAutoSwitch'
 New-Item $key -Force | Out-Null
-@{ DisplayName = 'Kulaklık Otomatik Geçiş'; DisplayVersion = '1.0.1'; Publisher = 'MrainN'
+@{ DisplayName = 'Kulaklık Otomatik Geçiş'; DisplayVersion = '1.0.2'; Publisher = 'MrainN'
    UninstallString = $un; QuietUninstallString = $un; InstallLocation = $dest
    DisplayIcon = Join-Path $env:SystemRoot 'System32\SndVol.exe'
    URLInfoAbout = 'https://github.com/MrainN/headset-auto-switch' }.GetEnumerator() |

@@ -10,7 +10,7 @@ Kablosuz kulaklığını açınca Windows sesi kulaklığa, kapatınca hoparlör
 2. ZIP'e sağ tıkla → **Tümünü ayıkla**. (ZIP'in içinden çalıştırma; önce ayıkla.)
 3. Kulaklığını aç. Çıkan klasörde **`KURULUM`** (`KURULUM.cmd`) dosyasına çift tıkla. Başka dosyaya dokunmana gerek yok; `dosyalar` klasörünü kurulum kullanır.
    Windows "internetten geldi" diye uyarırsa **Çalıştır** (ya da **Ek bilgi → Yine de çalıştır**) de.
-4. Açılan pencere ses çıkışlarını numaralı listeler ve iki soru sorar: kulaklığın kaç numara, hoparlörün kaç numara. Köşeli parantez `[ ]` içindeki tahmin genelde doğrudur, Enter'a basman yeter.
+4. Açılan pencere ses çıkışlarını numaralı listeler ve üç soru sorar: kulaklığın kaç numara, hoparlörün kaç numara, Bluetooth kulaklık bağlanınca ona geçilsin mi. Köşeli parantez `[ ]` içindeki tahmin genelde doğrudur, Enter'a basman yeter.
 
 Bitti. Hemen çalışır ve her oturum açılışında kendiliğinden başlar. Program kendi klasörüne (`%LOCALAPPDATA%\HeadsetAutoSwitch`) kurulur; indirdiğin ZIP'i ve klasörü silebilirsin.
 
@@ -21,9 +21,12 @@ Bitti. Hemen çalışır ve her oturum açılışında kendiliğinden başlar. P
 Kablosuz kulaklığı açıp kapatınca Windows sesi değiştirmez: USB alıcı takılı kaldığı için kulaklık çıkışı hep "bağlı" görünür. Bu program kulaklığın açık olup olmadığını [HeadsetControl](https://github.com/Sapd/HeadsetControl) ile kulaklığın kendisine sorar ve varsayılan çıkışı ayarlar:
 
 - kulaklık açık (pil "var" ya da "şarj oluyor") → kulaklık
-- kulaklık kapalı → hoparlör
+- kulaklık kapalı → hoparlör (Bluetooth kulaklık bağlıysa ona)
+- Bluetooth kulaklık bağlanınca → Bluetooth kulaklık; bağlantısı kopunca → kulaklık açıksa kulaklık, değilse hoparlör
 
-Saniyede bir bakar, yalnız kulaklığın durumu değişince geçer. Arada elle seçtiğin aygıta, kulaklık yeniden açılıp kapanana kadar dokunmaz.
+En son ne değiştiyse o kazanır: Bluetooth bağlıyken kulaklığı açarsan kulaklığa geçer. Bluetooth kuralını istemezsen `KURULUM`'u yeniden çalıştır, üçüncü soruya **H** de.
+
+Saniyede bir bakar, yalnız bir şey değişince geçer. Arada elle seçtiğin aygıta, bir sonraki değişikliğe kadar dokunmaz.
 
 **Desteklenen kulaklıklar:** HeadsetControl'ün pilini okuyabildiği her kulaklık: [aygıt listesi](https://github.com/Sapd/HeadsetControl#supported-devices). Windows 11'de SteelSeries Arctis Nova 5 ile denendi.
 
@@ -41,7 +44,7 @@ HeadsetControl'ü ayrıca indirmene gerek yok: kurulum onu kendisi indirir (resm
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\dosyalar\install.ps1 -HeadsetOutput '*(SteelSeries Arctis Nova 5)' -SpeakerOutput '*(Realtek(R) Audio)'
 ```
-Diğer seçenekler: `-Headset '*Ad*'` (HeadsetControl birden çok kulaklık görüyorsa), `-Interval <saniye>`, `-HeadsetControl <exe yolu>`.
+Diğer seçenekler: `-Bluetooth 0` (Bluetooth kuralı kapalı), `-Headset '*Ad*'` (HeadsetControl birden çok kulaklık görüyorsa), `-Interval <saniye>`, `-HeadsetControl <exe yolu>`.
 
 Varsayılan aygıtı Windows'un belgelenmemiş `IPolicyConfig` arayüzüyle değiştirir (çoğu ses değiştirici aynısını kullanır); ileride bir Windows güncellemesi bozabilir.
 
@@ -56,7 +59,7 @@ Turn your wireless headset on and Windows audio switches to it; turn it off and 
 1. Open the latest release under **Releases** (right side) and download `HeadsetAutoSwitch.zip`.
 2. Right-click the ZIP → **Extract All** (do not run it from inside the ZIP).
 3. Turn your headset on and double-click **`KURULUM`** (`KURULUM.cmd`, "install") in the extracted folder. If Windows warns that the file came from the internet, choose **Run** (or **More info → Run anyway**).
-4. It lists your audio outputs and asks two questions: which number is your headset, which is your speakers. The guess in `[ ]` is usually right: press Enter to accept it.
+4. It lists your audio outputs and asks three questions: which number is your headset, which is your speakers, and whether to switch to Bluetooth headphones when they connect. The guess in `[ ]` is usually right: press Enter to accept it.
 
 Done: it runs now and starts by itself at every sign-in. It installs into `%LOCALAPPDATA%\HeadsetAutoSwitch`, so you can delete the downloaded ZIP and folder.
 
@@ -64,7 +67,7 @@ Done: it runs now and starts by itself at every sign-in. It installs into `%LOCA
 
 ### What it does
 
-Windows does not switch audio when you turn a wireless headset on or off: the USB dongle stays plugged in, so the headset output always looks "connected". This asks the headset itself (through [HeadsetControl](https://github.com/Sapd/HeadsetControl)) whether it is on, and sets the default output: headset on (battery available or charging) → headset, off → speakers. It checks once per second and switches only when the headset state changes, so a device you pick by hand stays until the headset is turned on or off again.
+Windows does not switch audio when you turn a wireless headset on or off: the USB dongle stays plugged in, so the headset output always looks "connected". This asks the headset itself (through [HeadsetControl](https://github.com/Sapd/HeadsetControl)) whether it is on, and sets the default output: headset on (battery available or charging) → headset, off → speakers (or Bluetooth headphones, if connected). Bluetooth headphones connect → them; disconnect → headset if on, else speakers. Whatever changed last wins. To turn the Bluetooth rule off, run `KURULUM` again and answer **N** to the third question. It checks once per second and switches only when something changes, so a device you pick by hand stays until the next change.
 
 Supported headsets: any headset whose battery HeadsetControl can read ([device list](https://github.com/Sapd/HeadsetControl#supported-devices)). Tested with SteelSeries Arctis Nova 5 on Windows 11. You do not need to download HeadsetControl yourself: the installer gets it (official GitHub release, sha256-checked).
 
@@ -76,7 +79,7 @@ Read `%LOCALAPPDATA%\HeadsetAutoSwitch\headset-auto-switch.log`. Every switch an
 - `headsetcontrol.exe not found` → run `KURULUM.cmd` again (it downloads it).
 - Never switches to the headset → run `headsetcontrol.exe -b -o json` with the headset on; `battery.status` must be `BATTERY_AVAILABLE` or `BATTERY_CHARGING`.
 
-Advanced, without questions: `powershell -ExecutionPolicy Bypass -File .\dosyalar\install.ps1 -HeadsetOutput '*(Your Headset)' -SpeakerOutput '*(Your Speakers)'`. Other options: `-Headset '*Name*'`, `-Interval <seconds>`, `-HeadsetControl <path to exe>`.
+Advanced, without questions: `powershell -ExecutionPolicy Bypass -File .\dosyalar\install.ps1 -HeadsetOutput '*(Your Headset)' -SpeakerOutput '*(Your Speakers)'`. Other options: `-Bluetooth 0` (Bluetooth rule off), `-Headset '*Name*'`, `-Interval <seconds>`, `-HeadsetControl <path to exe>`.
 
 Uses the undocumented Windows `IPolicyConfig` interface to set the default device (the same one many audio switchers use); a future Windows update could break it.
 
