@@ -2,13 +2,11 @@
 
 Kablosuz kulaklığını açınca Windows sesi kulaklığa, kapatınca hoparlöre kendiliğinden geçer.
 
-## ⬇️ [İndir: HeadsetAutoSwitch.zip](https://github.com/MrainN/headset-auto-switch/releases/latest/download/HeadsetAutoSwitch.zip)
-
 *English below.*
 
 ## Kurulum (1 dakika)
 
-1. Yukarıdaki **İndir** bağlantısına tıkla. `HeadsetAutoSwitch.zip` iner.
+1. Sağdaki **Releases** kısmından son sürümü aç, `HeadsetAutoSwitch.zip` dosyasını indir.
 2. ZIP'e sağ tıkla → **Tümünü ayıkla**. (ZIP'in içinden çalıştırma; önce ayıkla.)
 3. Kulaklığını aç. Çıkan klasörde **`KURULUM`** (`KURULUM.cmd`) dosyasına çift tıkla. Başka dosyaya dokunmana gerek yok; `dosyalar` klasörünü kurulum kullanır.
    Windows "internetten geldi" diye uyarırsa **Çalıştır** (ya da **Ek bilgi → Yine de çalıştır**) de.
@@ -53,11 +51,9 @@ Varsayılan aygıtı Windows'un belgelenmemiş `IPolicyConfig` arayüzüyle değ
 
 Turn your wireless headset on and Windows audio switches to it; turn it off and it switches back to your speakers.
 
-**[Download HeadsetAutoSwitch.zip](https://github.com/MrainN/headset-auto-switch/releases/latest/download/HeadsetAutoSwitch.zip)**
-
 ### Setup
 
-1. Click the download link above.
+1. Open the latest release under **Releases** (right side) and download `HeadsetAutoSwitch.zip`.
 2. Right-click the ZIP → **Extract All** (do not run it from inside the ZIP).
 3. Turn your headset on and double-click **`KURULUM`** (`KURULUM.cmd`, "install") in the extracted folder. If Windows warns that the file came from the internet, choose **Run** (or **More info → Run anyway**).
 4. It lists your audio outputs and asks two questions: which number is your headset, which is your speakers. The guess in `[ ]` is usually right: press Enter to accept it.
