@@ -216,14 +216,47 @@ fn find_headsetcontrol(c: &Cfg) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn headset_on(hc: &PathBuf, filter: &str) -> bool {
-    let Ok(o) = Command::new(hc).args(["-b", "-o", "json"]).creation_flags(0x0800_0000).output() else { return false };
-    let Ok(j) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else { return false };
+struct HeadsetRead {
+    on: bool,
+    level: Option<i32>, // None = unknown (-1 or absent)
+    charging: bool,
+}
+
+fn headset_on(hc: &PathBuf, filter: &str) -> HeadsetRead {
+    let Ok(o) = Command::new(hc).args(["-b", "-o", "json"]).creation_flags(0x0800_0000).output() else { return parse_read(b"", filter) };
+    parse_read(&o.stdout, filter)
+}
+
+fn parse_read(json: &[u8], filter: &str) -> HeadsetRead {
+    let off = HeadsetRead { on: false, level: None, charging: false };
+    let Ok(j) = serde_json::from_slice::<serde_json::Value>(json) else { return off };
     let s = |d: &serde_json::Value, k: &str| d[k].as_str().unwrap_or("").to_string();
-    j["devices"]
+    let Some(d) = j["devices"]
         .as_array()
         .and_then(|a| a.iter().find(|d| d["battery"].is_object() && (like(&s(d, "product"), filter) || like(&s(d, "device"), filter))))
-        .is_some_and(|d| matches!(d["battery"]["status"].as_str(), Some("BATTERY_AVAILABLE" | "BATTERY_CHARGING")))
+    else {
+        return off;
+    };
+    let charging = d["battery"]["status"].as_str() == Some("BATTERY_CHARGING");
+    HeadsetRead {
+        on: charging || d["battery"]["status"].as_str() == Some("BATTERY_AVAILABLE"),
+        level: d["battery"]["level"].as_i64().filter(|&l| l >= 0).map(|l| l as i32),
+        charging,
+    }
+}
+
+// durum.json: the Pil Gostergesi indicator reads this instead of asking headsetcontrol itself (two askers at once fake "on").
+fn status_json(r: &HeadsetRead, time: u64) -> String {
+    serde_json::json!({"on": r.on, "battery": r.level, "charging": r.charging, "time": time}).to_string()
+}
+
+fn write_status(r: &HeadsetRead) {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let p = exe_dir().join("durum.json");
+    let tmp = p.with_extension("json.tmp");
+    if fs::write(&tmp, status_json(r, t)).is_ok() {
+        let _ = fs::rename(&tmp, &p); // atomic replace: the reader never sees half a file
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -258,7 +291,11 @@ fn main() {
     let mut want: Option<Want> = None;
     let mut off_reads = 0;
     loop {
-        let on = headset_on(&hc, &c.headset);
+        let read = headset_on(&hc, &c.headset);
+        if !c.once {
+            write_status(&read);
+        }
+        let on = read.on;
         // Need 2 "off" reads in a row: one failed HeadsetControl read (HID busy) should not flip the output.
         off_reads = if on { 0 } else { off_reads + 1 };
         let bt_now = if c.bluetooth { bluetooth_output().unwrap_or_else(|| bt.clone()) } else { String::new() };
@@ -317,5 +354,20 @@ fn main() {
             break;
         }
         std::thread::sleep(Duration::from_secs(c.interval));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_file_content() {
+        let hc = br#"{"devices":[{"product":"Arctis Nova 5","battery":{"status":"BATTERY_CHARGING","level":51}}]}"#;
+        let r = parse_read(hc, "*");
+        assert_eq!(status_json(&r, 100), r#"{"battery":51,"charging":true,"on":true,"time":100}"#);
+        let r = parse_read(br#"{"devices":[{"product":"x","battery":{"status":"BATTERY_UNAVAILABLE","level":-1}}]}"#, "*");
+        assert_eq!(status_json(&r, 7), r#"{"battery":null,"charging":false,"on":false,"time":7}"#);
+        assert!(!parse_read(b"garbage", "*").on);
     }
 }

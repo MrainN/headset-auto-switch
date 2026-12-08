@@ -17,7 +17,7 @@ Kontrol: `cargo clippy --release`
 
 ## Çalışma
 
-`headsetcontrol.exe` önce exe'nin yanında aranır, sonra PATH'te. Log dosyası da exe'nin yanına yazılır: `headset-auto-switch.log` (1 MB'ı geçince `.old` olur).
+`headsetcontrol.exe` önce exe'nin yanında aranır, sonra PATH'te. Log dosyası da exe'nin yanına yazılır: `headset-auto-switch.log` (1 MB'ı geçince `.old` olur). Döngü modunda her okumadan sonra exe'nin yanına `durum.json` da yazar (`on`, `battery`, `charging`, `time`); Pil Göstergesi kulaklığa kendisi sormayıp bunu okur.
 
 ## Bayraklar
 
