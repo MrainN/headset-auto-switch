@@ -1,0 +1,321 @@
+#![windows_subsystem = "windows"]
+#![allow(non_snake_case)] // COM method name must match the vtable entry
+// Port of headset-auto-switch.ps1. Same arguments (-HeadsetOutput etc.), same logic, plus --dry-run.
+
+use std::{fs, io::Write, os::windows::{io::IntoRawHandle, process::CommandExt}, path::PathBuf, process::Command, time::Duration};
+use windows::{
+    core::{interface, GUID, HRESULT, PCWSTR},
+    Win32::{
+        Foundation::{HANDLE, PROPERTYKEY},
+        Media::Audio::*,
+        System::{Com::{StructuredStorage::PropVariantToStringAlloc, *}, Console::*, SystemInformation::GetLocalTime},
+    },
+};
+
+// Undocumented; vtable order matters. The first 10 methods are never called.
+#[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
+unsafe trait IPolicyConfig: windows::core::IUnknown {
+    fn m0(&self) -> HRESULT;
+    fn m1(&self) -> HRESULT;
+    fn m2(&self) -> HRESULT;
+    fn m3(&self) -> HRESULT;
+    fn m4(&self) -> HRESULT;
+    fn m5(&self) -> HRESULT;
+    fn m6(&self) -> HRESULT;
+    fn m7(&self) -> HRESULT;
+    fn m8(&self) -> HRESULT;
+    fn m9(&self) -> HRESULT;
+    fn SetDefaultEndpoint(&self, id: PCWSTR, role: i32) -> HRESULT;
+}
+const CLSID_POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+const PKEY_FRIENDLY: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
+const PKEY_ENUMERATOR: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 24 };
+
+type Res<T> = Result<T, Box<dyn std::error::Error>>;
+
+struct Cfg {
+    headset_output: String,
+    speaker_output: String,
+    headset: String,
+    headsetcontrol: String,
+    interval: u64,
+    bluetooth: bool,
+    once: bool,
+    dry: bool,
+    list: bool,
+}
+
+// Case-insensitive wildcard match, * and ? only (PowerShell -like also has [..]).
+fn like(s: &str, p: &str) -> bool {
+    fn m(s: &[char], p: &[char]) -> bool {
+        match p.first() {
+            None => s.is_empty(),
+            Some('*') => (0..=s.len()).any(|i| m(&s[i..], &p[1..])),
+            Some('?') => !s.is_empty() && m(&s[1..], &p[1..]),
+            Some(c) => s.first() == Some(c) && m(&s[1..], &p[1..]),
+        }
+    }
+    let l = |x: &str| x.to_lowercase().chars().collect::<Vec<_>>();
+    m(&l(s), &l(p))
+}
+
+fn parse_args() -> Cfg {
+    let mut c = Cfg {
+        headset_output: "*(SteelSeries Arctis Nova 5)".into(),
+        speaker_output: "*(Realtek(R) Audio)".into(),
+        headset: "*".into(),
+        headsetcontrol: String::new(),
+        interval: 1,
+        bluetooth: true,
+        once: false,
+        dry: false,
+        list: false,
+    };
+    let mut a = std::env::args().skip(1);
+    while let Some(k) = a.next() {
+        // -HeadsetOutput, --headset-output, -headsetoutput all work
+        match k.trim_start_matches('-').replace('-', "").to_lowercase().as_str() {
+            "once" => c.once = true,
+            "dryrun" => {
+                c.dry = true;
+                c.once = true
+            }
+            "list" => c.list = true,
+            "headsetoutput" => c.headset_output = a.next().unwrap_or_default(),
+            "speakeroutput" => c.speaker_output = a.next().unwrap_or_default(),
+            "headset" => c.headset = a.next().unwrap_or_default(),
+            "headsetcontrol" => c.headsetcontrol = a.next().unwrap_or_default(),
+            "interval" => c.interval = a.next().and_then(|v| v.parse().ok()).unwrap_or(1),
+            "bluetooth" => c.bluetooth = a.next().is_none_or(|v| v != "0"),
+            _ => {}
+        }
+    }
+    c
+}
+
+fn exe_dir() -> PathBuf {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
+}
+
+// GUI-subsystem exe has no console; borrow the parent's so --once/--list can print.
+fn attach_console() {
+    unsafe {
+        if let Ok(h) = GetStdHandle(STD_OUTPUT_HANDLE) {
+            if !h.is_invalid() && !h.0.is_null() {
+                return; // redirected: already usable
+            }
+        }
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        if let Ok(f) = fs::OpenOptions::new().write(true).open("CONOUT$") {
+            let _ = SetStdHandle(STD_OUTPUT_HANDLE, HANDLE(f.into_raw_handle()));
+        }
+    }
+}
+
+struct Out {
+    path: PathBuf,
+    last: String,
+    console: bool,
+}
+impl Out {
+    fn log(&mut self, msg: &str) {
+        if msg == self.last {
+            return; // same message as last time: do not repeat it
+        }
+        self.last = msg.into();
+        if self.console {
+            println!("{msg}");
+            return;
+        }
+        if fs::metadata(&self.path).is_ok_and(|m| m.len() > 1 << 20) {
+            let _ = fs::rename(&self.path, self.path.with_extension("log.old")); // replaces an old copy on Windows
+        }
+        let t = unsafe { GetLocalTime() };
+        let line = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02} {msg}\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&self.path) {
+            let _ = f.write_all(line.as_bytes());
+        }
+    }
+}
+
+fn prop_str(dev: &IMMDevice, key: &PROPERTYKEY) -> Option<String> {
+    unsafe {
+        let v = dev.OpenPropertyStore(STGM_READ).ok()?.GetValue(key).ok()?;
+        take_pwstr(PropVariantToStringAlloc(&v).ok()?)
+    }
+}
+
+// Copy a CoTaskMem-allocated string and free it; to_string() alone leaks (this runs every poll).
+unsafe fn take_pwstr(p: windows::core::PWSTR) -> Option<String> {
+    let s = unsafe { p.to_string() }.ok();
+    unsafe { CoTaskMemFree(Some(p.0 as _)) };
+    s
+}
+
+fn enumerator() -> Res<IMMDeviceEnumerator> {
+    Ok(unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)? })
+}
+
+// (id, friendly name, enumerator name) of active render endpoints
+fn outputs() -> Res<Vec<(String, String, String)>> {
+    unsafe {
+        let col = enumerator()?.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        let mut v = vec![];
+        for i in 0..col.GetCount()? {
+            let d = col.Item(i)?;
+            v.push((take_pwstr(d.GetId()?).ok_or("bad endpoint id")?, prop_str(&d, &PKEY_FRIENDLY).unwrap_or_default(), prop_str(&d, &PKEY_ENUMERATOR).unwrap_or_default()));
+        }
+        Ok(v)
+    }
+}
+
+fn output_id(name: &str) -> Res<String> {
+    // Look the id up by name each time: Windows can give a device a new id after it is re-detected.
+    outputs()?
+        .into_iter()
+        .find(|o| like(&o.1, name))
+        .map(|o| o.0)
+        .ok_or_else(|| format!("output not found: {name} (run with -List to see names)").into())
+}
+
+// Connected Bluetooth stereo output (BTHENUM; BTHHFENUM hands-free is left out), or "". None = enumeration failed.
+fn bluetooth_output() -> Option<String> {
+    Some(outputs().ok()?.into_iter().find(|o| o.2 == "BTHENUM").map(|o| o.0).unwrap_or_default())
+}
+
+fn set_default(id: &str) -> Res<()> {
+    unsafe {
+        let p: IPolicyConfig = CoCreateInstance(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL)?;
+        let w: Vec<u16> = id.encode_utf16().chain([0]).collect();
+        for role in 0..3 {
+            p.SetDefaultEndpoint(PCWSTR(w.as_ptr()), role).ok()?;
+        }
+    }
+    Ok(())
+}
+
+fn default_name() -> String {
+    unsafe {
+        enumerator()
+            .ok()
+            .and_then(|e| e.GetDefaultAudioEndpoint(eRender, eConsole).ok())
+            .and_then(|d| prop_str(&d, &PKEY_FRIENDLY))
+            .unwrap_or_else(|| "?".into())
+    }
+}
+
+fn find_headsetcontrol(c: &Cfg) -> Option<PathBuf> {
+    if !c.headsetcontrol.is_empty() {
+        return Some(c.headsetcontrol.clone().into());
+    }
+    let d = exe_dir();
+    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    [d.join("headsetcontrol.exe"), d.join("headsetcontrol-windows-x86_64.exe")]
+        .into_iter()
+        .chain(path_dirs.into_iter().map(|p| p.join("headsetcontrol.exe")))
+        .find(|p| p.is_file())
+}
+
+fn headset_on(hc: &PathBuf, filter: &str) -> bool {
+    let Ok(o) = Command::new(hc).args(["-b", "-o", "json"]).creation_flags(0x0800_0000).output() else { return false };
+    let Ok(j) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else { return false };
+    let s = |d: &serde_json::Value, k: &str| d[k].as_str().unwrap_or("").to_string();
+    j["devices"]
+        .as_array()
+        .and_then(|a| a.iter().find(|d| d["battery"].is_object() && (like(&s(d, "product"), filter) || like(&s(d, "device"), filter))))
+        .is_some_and(|d| matches!(d["battery"]["status"].as_str(), Some("BATTERY_AVAILABLE" | "BATTERY_CHARGING")))
+}
+
+#[derive(Clone, Copy)]
+enum Want {
+    Headset,
+    Speaker,
+    Bluetooth,
+}
+
+fn main() {
+    let c = parse_args();
+    if c.once || c.list {
+        attach_console();
+    }
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+    let mut out = Out { path: exe_dir().join("headset-auto-switch.log"), last: String::new(), console: c.once || c.list };
+    if c.list {
+        for o in outputs().unwrap_or_default() {
+            println!("{}", o.1);
+        }
+        return;
+    }
+    let Some(hc) = find_headsetcontrol(&c) else {
+        out.log("ERROR: headsetcontrol.exe not found (put it next to this exe or on PATH)");
+        std::process::exit(1);
+    };
+
+    let mut on_state: Option<bool> = None; // last accepted headset state; None = first round
+    let mut bt = String::new();
+    let mut want: Option<Want> = None;
+    let mut off_reads = 0;
+    loop {
+        let on = headset_on(&hc, &c.headset);
+        // Need 2 "off" reads in a row: one failed HeadsetControl read (HID busy) should not flip the output.
+        off_reads = if on { 0 } else { off_reads + 1 };
+        let bt_now = if c.bluetooth { bluetooth_output().unwrap_or_else(|| bt.clone()) } else { String::new() };
+        let off_target = |b: &str| if b.is_empty() { Want::Speaker } else { Want::Bluetooth };
+        match on_state {
+            None => {
+                want = Some(if on { Want::Headset } else { off_target(&bt_now) });
+                on_state = Some(on);
+            }
+            Some(prev) => {
+                if on && !prev {
+                    on_state = Some(true);
+                    want = Some(Want::Headset);
+                } else if !on && prev && off_reads >= 2 {
+                    on_state = Some(false);
+                    want = Some(off_target(&bt_now));
+                }
+                if bt_now != bt {
+                    // Bluetooth connected (or another one), or disconnected
+                    want = Some(if !bt_now.is_empty() {
+                        Want::Bluetooth
+                    } else if on_state == Some(true) {
+                        Want::Headset
+                    } else {
+                        Want::Speaker
+                    });
+                }
+            }
+        }
+        bt = bt_now;
+        if c.once {
+            println!("headset on: {on}\nbluetooth output: {}\ndefault now: {}", if bt.is_empty() { "-" } else { &bt }, default_name());
+        }
+        if let Some(w) = want {
+            let r = (|| -> Res<String> {
+                let (id, name) = match w {
+                    Want::Headset => (output_id(&c.headset_output)?, c.headset_output.clone()),
+                    Want::Speaker => (output_id(&c.speaker_output)?, c.speaker_output.clone()),
+                    Want::Bluetooth => (bt.clone(), format!("Bluetooth {bt}")),
+                };
+                if c.dry {
+                    return Ok(format!("would switch to: {name} ({id})"));
+                }
+                set_default(&id)?;
+                Ok(format!("switched to: {name}"))
+            })();
+            match r {
+                Ok(m) => {
+                    out.log(&m);
+                    want = None;
+                }
+                Err(e) => out.log(&format!("ERROR: {e}")), // device may be missing right now; retry next round
+            }
+        }
+        if c.once {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(c.interval));
+    }
+}
