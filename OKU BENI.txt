@@ -6,12 +6,15 @@ Kablosuz kulaklığını açınca ses kulaklığa, kapatınca hoparlöre kendili
 KURMAK İÇİN:
   1. Kulaklığını aç.
   2. Bu klasördeki "KURULUM" (KURULUM.cmd) dosyasına ÇİFT TIKLA.
-     Mavi bir Windows uyarısı çıkarsa: "Ek bilgi" > "Yine de çalıştır".
+     Mavi bir Windows uyarısı (SmartScreen) çıkarsa: "Ek bilgi" > "Yine de çalıştır".
+     Program imzasız olduğu için Windows uyarabilir; kaynak kodu GitHub'da açık.
   3. Açılan siyah pencere üç soru sorar: kulaklığın kaç numara, hoparlörün kaç numara,
      Bluetooth kulaklık bağlanınca ona geçilsin mi.
      Köşeli parantez [ ] içindeki tahmin doğruysa sadece Enter'a bas.
 
 Bitti. Her açılışta kendiliğinden çalışır. Bu klasörü artık silebilirsin.
+Arkada çalışan tek bir küçük program (headset-auto-switch.exe); başka bir şey kurman gerekmez.
+Eski sürümün (1.0.x) üstüne kurabilirsin; eskisini kendisi durdurur.
 ("dosyalar" klasörüne dokunmana gerek yok; kurulum onu kullanır.)
 
 KALDIRMAK İÇİN: Ayarlar > Uygulamalar > Yüklü uygulamalar > "Kulaklık Otomatik Geçiş" > Kaldır.
@@ -28,12 +31,15 @@ Turn your wireless headset on and audio switches to it; turn it off and it goes 
 TO INSTALL:
   1. Turn your headset on.
   2. DOUBLE-CLICK "KURULUM" (KURULUM.cmd = install) in this folder.
-     If a blue Windows warning appears: "More info" > "Run anyway".
+     If a blue Windows warning (SmartScreen) appears: "More info" > "Run anyway".
+     The program is unsigned, so Windows may warn; the source code is open on GitHub.
   3. Answer three questions: which number is your headset, which is your speakers,
      switch to Bluetooth headphones when they connect.
      If the guess in [ ] is right, just press Enter.
 
 Done. It starts by itself at every sign-in. You can delete this folder now.
+It runs as one small program (headset-auto-switch.exe); nothing else to install.
+You can install over an old (1.0.x) version; it stops the old one by itself.
 (You do not need to touch the "dosyalar" (= files) folder.)
 
 TO REMOVE: Settings > Apps > Installed apps > "Kulaklık Otomatik Geçiş" > Uninstall.

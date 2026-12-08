@@ -1,7 +1,7 @@
-﻿# Installs headset-auto-switch.ps1 into %LOCALAPPDATA%\HeadsetAutoSwitch, makes it run hidden at every
+﻿# Installs headset-auto-switch.exe into %LOCALAPPDATA%\HeadsetAutoSwitch, makes it run hidden at every
 # sign-in (shortcut in your Startup folder) and starts it now. Easiest: double-click KURULUM.cmd.
 # Downloads HeadsetControl from its official GitHub releases if it is not here yet.
-# Non-interactive (any parameter you give is passed on to headset-auto-switch.ps1):
+# Non-interactive (any parameter you give is passed on to headset-auto-switch.exe):
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -HeadsetOutput '*(My Headset)' -SpeakerOutput '*(Speakers)'
 
 param(
@@ -9,22 +9,23 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $dest = Join-Path $env:LOCALAPPDATA 'HeadsetAutoSwitch'
-$script = Join-Path $dest 'headset-auto-switch.ps1'
+$app = Join-Path $dest 'headset-auto-switch.exe'
 $interactive = -not ($HeadsetOutput -and $SpeakerOutput)
 $top = Split-Path $PSScriptRoot  # the extracted folder, with KURULUM.cmd / KALDIR.cmd
 Get-ChildItem $PSScriptRoot, $top -File | Unblock-File  # files from a downloaded ZIP are marked as "from the internet"
 
-# 1. Stop a running copy (its files are about to be replaced), then copy the scripts to their own folder,
-#    so the downloaded folder can be moved or deleted afterwards.
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-    Where-Object { $_.CommandLine -like '*-File*headset-auto-switch.ps1*' -and $_.ProcessId -ne $PID } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+# 1. Stop a running copy (its files are about to be replaced): the .exe from this install, and the old
+#    PowerShell script of v1.0.x. Then copy the files to their own folder, so the downloaded folder can be moved or deleted.
+Get-CimInstance Win32_Process |
+    Where-Object { $_.ProcessId -ne $PID -and (($_.Name -eq 'headset-auto-switch.exe' -and $_.ExecutablePath -eq $app) -or
+        ($_.Name -eq 'powershell.exe' -and $_.CommandLine -like '*-File*headset-auto-switch.ps1*')) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Wait-Process -Id $_.ProcessId -Timeout 5 -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Force $dest | Out-Null
 if ($PSScriptRoot -ne $dest) {
-    foreach ($f in 'headset-auto-switch.ps1', 'uninstall.ps1') { Copy-Item (Join-Path $PSScriptRoot $f) $dest -Force }
+    foreach ($f in 'headset-auto-switch.exe', 'uninstall.ps1') { Copy-Item (Join-Path $PSScriptRoot $f) $dest -Force }
     Copy-Item (Join-Path $top 'KALDIR.cmd') $dest -Force
-    Remove-Item (Join-Path $dest 'uninstall.cmd') -ErrorAction SilentlyContinue  # left by v1.0.0
 }
+Remove-Item (Join-Path $dest 'headset-auto-switch.ps1'), (Join-Path $dest 'uninstall.cmd') -ErrorAction SilentlyContinue  # left by v1.0.x
 
 # 2. HeadsetControl: the given path, one next to install.ps1 or already installed, else download it.
 if (-not $HeadsetControl) {
@@ -49,7 +50,13 @@ if (-not $HeadsetControl) {
 
 # 3. Which Windows outputs are the headset and the speakers
 if ($interactive) {
-    $names = @(& $script -List)
+    # The exe has no console window, so PowerShell would not capture its output with `&`: read it through a process object (it prints UTF-8).
+    $psi = New-Object Diagnostics.ProcessStartInfo $app, '--list'
+    $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.CreateNoWindow = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $p = [Diagnostics.Process]::Start($psi)
+    $names = @($p.StandardOutput.ReadToEnd() -split "`r?`n" | Where-Object { $_ })
+    $p.WaitForExit()
     if ($names.Count -lt 2) { throw 'En az 2 ses çıkışı bulunamadı / found fewer than 2 audio outputs.' }
     $products = @()
     try { $products = @((& $exe -b -o json 2>$null | Out-String | ConvertFrom-Json).devices | Where-Object { $_.battery } | ForEach-Object { $_.product }) } catch {}
@@ -86,22 +93,21 @@ if ($interactive) {
 
 # 4. Startup shortcut, then start
 $extra = ($PSBoundParameters.GetEnumerator() | ForEach-Object { "-$($_.Key) `"$($_.Value)`"" }) -join ' '
-$args_ = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`" $extra".Trim()
 
 $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'HeadsetAutoSwitch.lnk'
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-$s.TargetPath = (Get-Command powershell.exe).Source
-$s.Arguments = $args_
+$s.TargetPath = $app
+$s.Arguments = $extra
 $s.WorkingDirectory = $dest
 $s.WindowStyle = 7  # minimized
 $s.Save()
 
 # 5. Entry in Settings > Apps, so it can be removed from there too (per user, no admin needed).
 #    REG_SZ does not expand %LOCALAPPDATA%: write the full path.
-$un = "`"$($s.TargetPath)`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
+$un = "`"$((Get-Command powershell.exe).Source)`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HeadsetAutoSwitch'
 New-Item $key -Force | Out-Null
-@{ DisplayName = 'Kulaklık Otomatik Geçiş'; DisplayVersion = '1.0.2'; Publisher = 'MrainN'
+@{ DisplayName = 'Kulaklık Otomatik Geçiş'; DisplayVersion = '1.1.0'; Publisher = 'MrainN'
    UninstallString = $un; QuietUninstallString = $un; InstallLocation = $dest
    DisplayIcon = Join-Path $env:SystemRoot 'System32\SndVol.exe'
    URLInfoAbout = 'https://github.com/MrainN/headset-auto-switch' }.GetEnumerator() |
@@ -109,7 +115,7 @@ New-Item $key -Force | Out-Null
 Set-ItemProperty $key NoModify 1 -Type DWord
 Set-ItemProperty $key NoRepair 1 -Type DWord
 
-Start-Process $s.TargetPath $args_ -WindowStyle Hidden
+Start-Process $app $extra -WindowStyle Hidden
 Write-Host ''
 Write-Host 'Kuruldu ve çalışıyor; her oturum açılışında kendiliğinden başlar. İndirdiğin klasörü silebilirsin.' -ForegroundColor Green
 Write-Host 'Installed and running; starts by itself at every sign-in. You can delete the downloaded folder.' -ForegroundColor Green

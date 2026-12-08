@@ -9,10 +9,10 @@ Kablosuz kulaklığını açınca Windows sesi kulaklığa, kapatınca hoparlör
 1. Sağdaki **Releases** kısmından son sürümü aç, `HeadsetAutoSwitch.zip` dosyasını indir.
 2. ZIP'e sağ tıkla → **Tümünü ayıkla**. (ZIP'in içinden çalıştırma; önce ayıkla.)
 3. Kulaklığını aç. Çıkan klasörde **`KURULUM`** (`KURULUM.cmd`) dosyasına çift tıkla. Başka dosyaya dokunmana gerek yok; `dosyalar` klasörünü kurulum kullanır.
-   Windows "internetten geldi" diye uyarırsa **Çalıştır** (ya da **Ek bilgi → Yine de çalıştır**) de.
+   Windows "internetten geldi" ya da SmartScreen "Windows bilgisayarınızı korudu" diye uyarırsa **Ek bilgi → Yine de çalıştır** de. Program imzasız olduğu için Windows SmartScreen uyarabilir; imza sertifikası ücretli, o yüzden imzalanmadı. Kaynak kodu bu depoda (`rust` klasörü), isteyen kendisi derleyebilir.
 4. Açılan pencere ses çıkışlarını numaralı listeler ve üç soru sorar: kulaklığın kaç numara, hoparlörün kaç numara, Bluetooth kulaklık bağlanınca ona geçilsin mi. Köşeli parantez `[ ]` içindeki tahmin genelde doğrudur, Enter'a basman yeter.
 
-Bitti. Hemen çalışır ve her oturum açılışında kendiliğinden başlar. Program kendi klasörüne (`%LOCALAPPDATA%\HeadsetAutoSwitch`) kurulur; indirdiğin ZIP'i ve klasörü silebilirsin.
+Bitti. Hemen çalışır ve her oturum açılışında kendiliğinden başlar. Program kendi klasörüne (`%LOCALAPPDATA%\HeadsetAutoSwitch`) kurulur; indirdiğin ZIP'i ve klasörü silebilirsin. Arkada çalışan şey tek, küçük (yaklaşık 370 KB) bir `headset-auto-switch.exe`: PowerShell penceresi, Visual C++ paketi ya da başka bir kurulum gerekmez (Windows 10/11, 64 bit). Eski 1.0.x sürümünün üstüne kurmak serbest: kurulum eski PowerShell sürümünü durdurup yerine exe'yi koyar.
 
 **Kaldırma:** Ayarlar → Uygulamalar → Yüklü uygulamalar → **Kulaklık Otomatik Geçiş** → Kaldır. Ya da indirdiğin klasördeki **`KALDIR`** (`KALDIR.cmd`) dosyasına çift tıkla.
 
@@ -46,6 +46,8 @@ powershell -ExecutionPolicy Bypass -File .\dosyalar\install.ps1 -HeadsetOutput '
 ```
 Diğer seçenekler: `-Bluetooth 0` (Bluetooth kuralı kapalı), `-Headset '*Ad*'` (HeadsetControl birden çok kulaklık görüyorsa), `-Interval <saniye>`, `-HeadsetControl <exe yolu>`.
 
+Kaynak kod: [`rust`](rust) klasörü (Rust; `cargo build --release`). ZIP'i `build-zip.ps1` üretir.
+
 Varsayılan aygıtı Windows'un belgelenmemiş `IPolicyConfig` arayüzüyle değiştirir (çoğu ses değiştirici aynısını kullanır); ileride bir Windows güncellemesi bozabilir.
 
 ---
@@ -58,10 +60,10 @@ Turn your wireless headset on and Windows audio switches to it; turn it off and 
 
 1. Open the latest release under **Releases** (right side) and download `HeadsetAutoSwitch.zip`.
 2. Right-click the ZIP → **Extract All** (do not run it from inside the ZIP).
-3. Turn your headset on and double-click **`KURULUM`** (`KURULUM.cmd`, "install") in the extracted folder. If Windows warns that the file came from the internet, choose **Run** (or **More info → Run anyway**).
+3. Turn your headset on and double-click **`KURULUM`** (`KURULUM.cmd`, "install") in the extracted folder. If Windows warns that the file came from the internet, or SmartScreen says "Windows protected your PC", choose **More info → Run anyway**. The program is unsigned (a code-signing certificate costs money), so SmartScreen may warn. The source is in this repository (`rust` folder) if you prefer to build it yourself.
 4. It lists your audio outputs and asks three questions: which number is your headset, which is your speakers, and whether to switch to Bluetooth headphones when they connect. The guess in `[ ]` is usually right: press Enter to accept it.
 
-Done: it runs now and starts by itself at every sign-in. It installs into `%LOCALAPPDATA%\HeadsetAutoSwitch`, so you can delete the downloaded ZIP and folder.
+Done: it runs now and starts by itself at every sign-in. It installs into `%LOCALAPPDATA%\HeadsetAutoSwitch`, so you can delete the downloaded ZIP and folder. What runs in the background is one small (about 370 KB) `headset-auto-switch.exe`: no PowerShell window, no Visual C++ package or other install needed (Windows 10/11, 64-bit). Installing over an old 1.0.x version is fine: the installer stops the old PowerShell version and puts the exe in its place.
 
 **Remove:** Settings → Apps → Installed apps → **Kulaklık Otomatik Geçiş** → Uninstall. Or double-click **`KALDIR`** (`KALDIR.cmd`, "uninstall") in the downloaded folder.
 
@@ -80,6 +82,8 @@ Read `%LOCALAPPDATA%\HeadsetAutoSwitch\headset-auto-switch.log`. Every switch an
 - Never switches to the headset → run `headsetcontrol.exe -b -o json` with the headset on; `battery.status` must be `BATTERY_AVAILABLE` or `BATTERY_CHARGING`.
 
 Advanced, without questions: `powershell -ExecutionPolicy Bypass -File .\dosyalar\install.ps1 -HeadsetOutput '*(Your Headset)' -SpeakerOutput '*(Your Speakers)'`. Other options: `-Bluetooth 0` (Bluetooth rule off), `-Headset '*Name*'`, `-Interval <seconds>`, `-HeadsetControl <path to exe>`.
+
+Source: the [`rust`](rust) folder (Rust; `cargo build --release`); `build-zip.ps1` builds the ZIP.
 
 Uses the undocumented Windows `IPolicyConfig` interface to set the default device (the same one many audio switchers use); a future Windows update could break it.
 

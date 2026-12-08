@@ -1,6 +1,8 @@
 # Kulaklık Otomatik Geçiş (Rust sürümü)
 
-`headset-auto-switch.ps1` ile aynı işi yapan tek bir küçük exe. Kulaklık açılınca Windows ses çıkışını kulaklığa, kapanınca hoparlöre (ya da bağlı Bluetooth kulaklığa) geçirir. PowerShell gerekmez, pencere açmaz.
+Kulaklık Otomatik Geçiş'in asıl programı (sürüm 1.1.0): tek, küçük bir exe. Kulaklık açılınca Windows ses çıkışını kulaklığa, kapanınca hoparlöre (ya da bağlı Bluetooth kulaklığa) geçirir. PowerShell ya da Visual C++ paketi gerekmez, pencere açmaz. (1.0.x sürümleri PowerShell betiğiydi; 1.1.0'dan beri betik yok, yalnız bu exe var.)
+
+Kurulum için kökteki `README.md`'ye bak: ZIP, GitHub'daki Releases kısmından iner. Exe imzasız olduğu için Windows SmartScreen uyarabilir (Ek bilgi → Yine de çalıştır).
 
 ## Derleme
 
@@ -8,8 +10,10 @@
 cargo build --release
 ```
 
-Çıktı: `target\release\headset-auto-switch.exe` (yaklaşık 270 KB).
+Çıktı: `target\release\headset-auto-switch.exe` (yaklaşık 370 KB).
 Kontrol: `cargo clippy --release`
+
+`.cargo\config.toml` C çalışma kitaplığını exe'nin içine gömer (`+crt-static`), bu yüzden exe `vcruntime140.dll` ya da `api-ms-win-crt-*` istemez; yalnız Windows'un kendi DLL'lerini kullanır. Kurulum ZIP'ini kökteki `build-zip.ps1` üretir (bu derlemeyi kendisi yapar).
 
 ## Çalışma
 
@@ -17,7 +21,7 @@ Kontrol: `cargo clippy --release`
 
 ## Bayraklar
 
-PowerShell sürümüyle aynı adlar çalışır (`-HeadsetOutput` ya da `--headset-output`, ikisi de olur):
+Kurulum betiği ve kısayol bu adları kullanır (`-HeadsetOutput` ya da `--headset-output`, ikisi de olur):
 
 | Bayrak | Anlamı | Varsayılan |
 |---|---|---|
@@ -39,17 +43,4 @@ Güvenli deneme (hiçbir şeyi değiştirmez):
 headset-auto-switch.exe --once --dry-run
 ```
 
-Dikkat: PowerShell sürümü çalışırken Rust sürümünü döngü modunda (bayraksız) çalıştırma; ikisi birbirine karşı çıkışı değiştirir.
-
-## Başlangıç girişini exe'ye çevirme (sonra, elle)
-
-Şu an başlangıç kısayolu `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\HeadsetAutoSwitch.lnk` ve PowerShell'i çalıştırıyor. Geçmek için:
-
-1. Çalışan PowerShell sürümünü kapat (Görev Yöneticisi'nde komut satırında `headset-auto-switch.ps1` geçen `powershell.exe`).
-2. `headset-auto-switch.exe` dosyasını `%LOCALAPPDATA%\HeadsetAutoSwitch\` içine kopyala (`headsetcontrol.exe` zaten orada).
-3. `HeadsetAutoSwitch.lnk` kısayolunun özelliklerinde:
-   - Hedef: `C:\Users\<sen>\AppData\Local\HeadsetAutoSwitch\headset-auto-switch.exe -HeadsetOutput "*(SteelSeries Arctis Nova 5)" -SpeakerOutput "*(Realtek(R) Audio)"`
-   - Başlangıç yeri: `%LOCALAPPDATA%\HeadsetAutoSwitch`
-4. Kısayola çift tıkla ya da oturumu kapatıp aç.
-
-Geri dönmek için kısayolu eski haline (powershell.exe ... -File ...ps1) çevir. Ayarlar > Uygulamalar'daki kaldırma girişi PowerShell sürümünü kaldırır; ona dokunulmadı.
+Dikkat: kurulu exe çalışırken ikinci bir örneği döngü modunda (`--once`/`--list` olmadan) çalıştırma; ikisi birbirine karşı çıkışı değiştirir.
