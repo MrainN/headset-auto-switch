@@ -2,10 +2,11 @@
 #![allow(non_snake_case)] // COM method name must match the vtable entry
 // Port of headset-auto-switch.ps1. Same arguments (-HeadsetOutput etc.), same logic, plus --dry-run.
 
-use std::{fs, io::Write, os::windows::{io::IntoRawHandle, process::CommandExt}, path::PathBuf, process::Command, time::Duration};
+use std::{fs, io::{Read, Write}, os::windows::{io::IntoRawHandle, process::CommandExt}, path::PathBuf, process::Command, sync::mpsc, time::{Duration, SystemTime}};
 use windows::{
     core::{interface, GUID, HRESULT, PCWSTR},
     Win32::{
+        Devices::DeviceAndDriverInstallation::*,
         Foundation::{HANDLE, PROPERTYKEY},
         Media::Audio::*,
         System::{Com::{StructuredStorage::PropVariantToStringAlloc, *}, Console::*, SystemInformation::GetLocalTime},
@@ -259,6 +260,70 @@ fn write_status(r: &HeadsetRead) {
     }
 }
 
+// Arctis Nova 5 / 5X receivers announce power, battery and charging on HID interface 5 by themselves.
+// Listening there replaces the every-second query, which made the sound crackle while the headset mic was in use (2026-12-26).
+const EVENT_PATHS: [&str; 2] = ["vid_1038&pid_2232&mi_05", "vid_1038&pid_2253&mi_05"];
+const HID_GUID: GUID = GUID::from_u128(0x4d1e55b2_f16f_11cf_88cb_001111000030);
+
+const ASK_ROUNDS: u32 = 10;
+
+#[derive(Debug, PartialEq)]
+enum Event {
+    Opened, // listening started: state is unknown until asked once
+    Lost,   // receiver unplugged
+    Power(bool),
+    Level(i32),
+    Charging(bool),
+}
+
+fn parse_event(b: &[u8]) -> Option<Event> {
+    match *b {
+        [0, 0xb9, v, ..] => Some(Event::Power(v == 3)),
+        [0, 0xb7, v, ..] => Some(Event::Level(v as i32)),
+        [0, 0xbb, v, ..] => Some(Event::Charging(v == 1)),
+        _ => None,
+    }
+}
+
+fn event_path() -> Option<String> {
+    unsafe {
+        let mut len = 0u32;
+        if CM_Get_Device_Interface_List_SizeW(&mut len, &HID_GUID, PCWSTR::null(), CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        if CM_Get_Device_Interface_ListW(&HID_GUID, PCWSTR::null(), &mut buf, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS {
+            return None; // a device arrived in between: the caller tries again
+        }
+        buf.split(|&c| c == 0).map(String::from_utf16_lossy).find(|p| {
+            let l = p.to_lowercase();
+            EVENT_PATHS.iter().any(|e| l.contains(e))
+        })
+    }
+}
+
+// Read-only: never sends anything to the headset.
+fn listen(tx: mpsc::Sender<Event>) {
+    std::thread::spawn(move || loop {
+        if let Some(mut f) = event_path().and_then(|p| fs::File::open(p).ok()) {
+            if tx.send(Event::Opened).is_err() {
+                return;
+            }
+            let mut b = [0u8; 65]; // exactly one report: a bigger buffer can return several at once
+            while let Ok(n) = f.read(&mut b) {
+                if n == 0 {
+                    break;
+                }
+                if let Some(e) = parse_event(&b[..n]) {
+                    let _ = tx.send(e);
+                }
+            }
+            let _ = tx.send(Event::Lost);
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    });
+}
+
 #[derive(Clone, Copy)]
 enum Want {
     Headset,
@@ -290,14 +355,48 @@ fn main() {
     let mut bt = String::new();
     let mut want: Option<Want> = None;
     let mut off_reads = 0;
+    let (tx, rx) = mpsc::channel();
+    let _keep = tx.clone(); // without a listener recv_timeout must still wait, not fail at once
+    // Only when the Nova 5 is the chosen headset: its receiver says nothing about another one.
+    if !c.once && c.headset_output.to_lowercase().contains("nova 5") {
+        listen(tx);
+    }
+    let mut listening = false;
+    let mut ask = ASK_ROUNDS; // rounds left to ask while the answer is "off"
+    let mut read = HeadsetRead { on: false, level: None, charging: false };
+    let mut last_round = SystemTime::now();
+    let mut next = rx.recv_timeout(Duration::from_millis(if c.once { 0 } else { 500 })).ok();
     loop {
-        let read = headset_on(&hc, &c.headset);
+        // A long gap means the PC slept and may have missed an event. Checked before the events: they are newer.
+        if last_round.elapsed().map_or(true, |d| d.as_secs() > c.interval + 10) {
+            ask = ASK_ROUNDS;
+        }
+        let mut off_event = false;
+        while let Some(e) = next {
+            match e {
+                Event::Opened => (listening, ask) = (true, ASK_ROUNDS),
+                Event::Lost => listening = false,
+                Event::Power(v) => {
+                    read = HeadsetRead { on: v, level: None, charging: false }; // battery and charging follow in their own events
+                    (off_event, ask) = (!v, 0);
+                }
+                Event::Level(v) => read.level = Some(v),
+                Event::Charging(v) => read.charging = v,
+            }
+            next = rx.try_recv().ok();
+        }
+        if ask > 0 || !listening {
+            read = headset_on(&hc, &c.headset);
+            // "off" may be a failed read (HID busy, receiver still waking up): ask a few more times. No sound to disturb while off.
+            ask = if read.on { 0 } else { ask.saturating_sub(1) };
+        }
+        last_round = SystemTime::now();
         if !c.once {
             write_status(&read);
         }
         let on = read.on;
-        // Need 2 "off" reads in a row: one failed HeadsetControl read (HID busy) should not flip the output.
-        off_reads = if on { 0 } else { off_reads + 1 };
+        // Need 2 "off" reads in a row: one failed HeadsetControl read (HID busy) should not flip the output. An "off" event is certain.
+        off_reads = if on { 0 } else if off_event { 2 } else { off_reads + 1 };
         let bt_now = if c.bluetooth { bluetooth_output().unwrap_or_else(|| bt.clone()) } else { String::new() };
         let off_target = |b: &str| if b.is_empty() { Want::Speaker } else { Want::Bluetooth };
         match on_state {
@@ -353,13 +452,24 @@ fn main() {
         if c.once {
             break;
         }
-        std::thread::sleep(Duration::from_secs(c.interval));
+        next = rx.recv_timeout(Duration::from_secs(c.interval)).ok(); // an event wakes it at once
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receiver_events() {
+        // Captured from an Arctis Nova 5 receiver (PID 2232) while switching the headset off and on.
+        assert_eq!(parse_event(&[0, 0xb9, 2, 2, 0]), Some(Event::Power(false)));
+        assert_eq!(parse_event(&[0, 0xb9, 3, 2, 0]), Some(Event::Power(true)));
+        assert_eq!(parse_event(&[0, 0xb7, 0x2e, 2, 0]), Some(Event::Level(46)));
+        assert_eq!(parse_event(&[0, 0xbb, 3, 2, 0]), Some(Event::Charging(false)));
+        assert_eq!(parse_event(&[0, 0x10, 3]), None);
+        assert_eq!(parse_event(&[]), None);
+    }
 
     #[test]
     fn status_file_content() {

@@ -107,7 +107,7 @@ $s.Save()
 $un = "`"$((Get-Command powershell.exe).Source)`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HeadsetAutoSwitch'
 New-Item $key -Force | Out-Null
-@{ DisplayName = 'Kulaklık Otomatik Geçiş'; DisplayVersion = '1.1.0'; Publisher = 'MrainN'
+@{ DisplayName = 'Kulaklık Otomatik Geçiş'; DisplayVersion = '1.1.1'; Publisher = 'MrainN'
    UninstallString = $un; QuietUninstallString = $un; InstallLocation = $dest
    DisplayIcon = Join-Path $env:SystemRoot 'System32\SndVol.exe'
    URLInfoAbout = 'https://github.com/MrainN/headset-auto-switch' }.GetEnumerator() |

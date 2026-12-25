@@ -7,6 +7,8 @@ $stage = Join-Path ([IO.Path]::GetTempPath()) 'HeadsetAutoSwitch-build'
 $root = Join-Path $stage 'HeadsetAutoSwitch'
 $zip = Join-Path $PSScriptRoot 'HeadsetAutoSwitch.zip'
 $rust = Join-Path $PSScriptRoot 'rust'
+# Keep the builder's user folder out of the exe. This variable replaces the rustflags in .cargo\config.toml, so crt-static is repeated.
+$env:CARGO_ENCODED_RUSTFLAGS = "-C$([char]31)target-feature=+crt-static$([char]31)--remap-path-prefix=$env:USERPROFILE=~"
 Push-Location $rust
 try { cargo build --release; if ($LASTEXITCODE) { throw 'cargo build failed' } } finally { Pop-Location }
 Remove-Item $stage, $zip -Recurse -Force -ErrorAction SilentlyContinue

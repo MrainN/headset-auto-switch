@@ -1,6 +1,6 @@
 # Kulaklık Otomatik Geçiş (Rust sürümü)
 
-Kulaklık Otomatik Geçiş'in asıl programı (sürüm 1.1.0): tek, küçük bir exe. Kulaklık açılınca Windows ses çıkışını kulaklığa, kapanınca hoparlöre (ya da bağlı Bluetooth kulaklığa) geçirir. PowerShell ya da Visual C++ paketi gerekmez, pencere açmaz. (1.0.x sürümleri PowerShell betiğiydi; 1.1.0'dan beri betik yok, yalnız bu exe var.)
+Kulaklık Otomatik Geçiş'in asıl programı (sürüm 1.1.1): tek, küçük bir exe. Kulaklık açılınca Windows ses çıkışını kulaklığa, kapanınca hoparlöre (ya da bağlı Bluetooth kulaklığa) geçirir. PowerShell ya da Visual C++ paketi gerekmez, pencere açmaz. (1.0.x sürümleri PowerShell betiğiydi; 1.1.0'dan beri betik yok, yalnız bu exe var.)
 
 Kurulum için kökteki `README.md`'ye bak: ZIP, GitHub'daki Releases kısmından iner. Exe imzasız olduğu için Windows SmartScreen uyarabilir (Ek bilgi → Yine de çalıştır).
 
@@ -10,7 +10,7 @@ Kurulum için kökteki `README.md`'ye bak: ZIP, GitHub'daki Releases kısmından
 cargo build --release
 ```
 
-Çıktı: `target\release\headset-auto-switch.exe` (yaklaşık 370 KB).
+Çıktı: `target\release\headset-auto-switch.exe` (yaklaşık 400 KB).
 Kontrol: `cargo clippy --release`
 
 `.cargo\config.toml` C çalışma kitaplığını exe'nin içine gömer (`+crt-static`), bu yüzden exe `vcruntime140.dll` ya da `api-ms-win-crt-*` istemez; yalnız Windows'un kendi DLL'lerini kullanır. Kurulum ZIP'ini kökteki `build-zip.ps1` üretir (bu derlemeyi kendisi yapar).
@@ -18,6 +18,8 @@ Kontrol: `cargo clippy --release`
 ## Çalışma
 
 `headsetcontrol.exe` önce exe'nin yanında aranır, sonra PATH'te. Log dosyası da exe'nin yanına yazılır: `headset-auto-switch.log` (1 MB'ı geçince `.old` olur). Döngü modunda her okumadan sonra exe'nin yanına `durum.json` da yazar (`on`, `battery`, `charging`, `time`); Pil Göstergesi kulaklığa kendisi sormayıp bunu okur.
+
+Arctis Nova 5 / 5X'te sürekli sorgu yoktur: alıcının HID arayüzü 5'ten kendiliğinden yolladığı haberler dinlenir (`B9` açık/kapalı, `B7` pil, `BB` şarj). HeadsetControl yalnız açılışta, alıcı takılınca ve uykudan sonra çalışır.
 
 ## Bayraklar
 
